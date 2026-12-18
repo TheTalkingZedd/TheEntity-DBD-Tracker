@@ -121,12 +121,9 @@ public sealed class BloodpointSession
         "TheEntity", "stream-bloodpoints.json");
 
     private readonly List<BloodpointMatch> history = new();
-    private bool awaitingResultClear;
-    private int? lastRecordedBloodpoints;
-
     public long Total { get; private set; }
+    public int? LastConfirmedWalletBalance { get; private set; }
     public IReadOnlyList<BloodpointMatch> History => history;
-    public bool IsAwaitingResultClear => awaitingResultClear;
 
     public BloodpointSession()
     {
@@ -135,75 +132,70 @@ public sealed class BloodpointSession
             if (!File.Exists(filePath)) return;
             var saved = JsonSerializer.Deserialize<SessionData>(File.ReadAllText(filePath));
             if (saved is null) return;
-
             Total = Math.Max(0, saved.Total);
+            LastConfirmedWalletBalance = saved.LastConfirmedWalletBalance;
             if (saved.History is not null)
                 history.AddRange(saved.History.OrderByDescending(x => x.RecordedAt).Take(100));
-
-            awaitingResultClear = saved.AwaitingResultClear;
-            lastRecordedBloodpoints = saved.LastRecordedBloodpoints;
         }
         catch
         {
             Total = 0;
+            LastConfirmedWalletBalance = null;
             history.Clear();
-            awaitingResultClear = false;
-            lastRecordedBloodpoints = null;
         }
     }
 
-    public bool TryRecordMatch(int bloodpoints, out long newTotal)
+    // Called only after three consecutive identical OCR readings.
+    // Increases count as earnings; spending only lowers the baseline.
+    public int ProcessWalletBalance(int walletBalance, out long newTotal)
     {
         newTotal = Total;
-        // A results-screen event can be recorded only once, regardless of its score.
-        // The lock is released only after the analyzer confirms the scoreboard disappeared.
-        if (bloodpoints <= 0 || awaitingResultClear)
-            return false;
+        if (walletBalance < 0 || walletBalance > 50_000_000) return 0;
+        if (!LastConfirmedWalletBalance.HasValue)
+        {
+            LastConfirmedWalletBalance = walletBalance;
+            Save();
+            return 0;
+        }
 
-        Total += bloodpoints;
-        history.Insert(0, new BloodpointMatch(DateTimeOffset.Now, bloodpoints, Total));
-        if (history.Count > 100)
-            history.RemoveRange(100, history.Count - 100);
-
-        awaitingResultClear = true;
-        lastRecordedBloodpoints = bloodpoints;
+        int previous = LastConfirmedWalletBalance.Value;
+        LastConfirmedWalletBalance = walletBalance;
+        int gained = 0;
+        if (walletBalance > previous)
+        {
+            gained = walletBalance - previous;
+            if (Total > long.MaxValue - gained)
+            {
+                LastConfirmedWalletBalance = previous;
+                return 0;
+            }
+            Total += gained;
+            history.Insert(0, new BloodpointMatch(DateTimeOffset.Now, gained, Total));
+            if (history.Count > 100) history.RemoveRange(100, history.Count - 100);
+        }
         Save();
         newTotal = Total;
-        return true;
+        return gained;
     }
 
     public bool TryApplyAdjustment(int adjustment, out long newTotal)
     {
         newTotal = Total;
-        if (adjustment == 0 || (adjustment < 0 && Total < -(long)adjustment))
-            return false;
-        if (adjustment > 0 && Total > long.MaxValue - adjustment)
-            return false;
-
+        if (adjustment == 0 || (adjustment < 0 && Total < -(long)adjustment)) return false;
+        if (adjustment > 0 && Total > long.MaxValue - adjustment) return false;
         Total += adjustment;
         history.Insert(0, new BloodpointMatch(DateTimeOffset.Now, adjustment, Total));
-        if (history.Count > 100)
-            history.RemoveRange(100, history.Count - 100);
-
+        if (history.Count > 100) history.RemoveRange(100, history.Count - 100);
         Save();
         newTotal = Total;
         return true;
     }
 
-    public void MarkResultScreenCleared()
-    {
-        if (!awaitingResultClear) return;
-        awaitingResultClear = false;
-        lastRecordedBloodpoints = null;
-        Save();
-    }
-
-    public void Reset()
+    public void Reset(int? currentWalletBalance)
     {
         Total = 0;
         history.Clear();
-        awaitingResultClear = false;
-        lastRecordedBloodpoints = null;
+        LastConfirmedWalletBalance = currentWalletBalance;
         Save();
     }
 
@@ -214,10 +206,8 @@ public sealed class BloodpointSession
         {
             Total = Total,
             History = history.ToArray(),
-            AwaitingResultClear = awaitingResultClear,
-            LastRecordedBloodpoints = lastRecordedBloodpoints
+            LastConfirmedWalletBalance = LastConfirmedWalletBalance
         };
-
         var temporaryPath = filePath + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(data));
         File.Move(temporaryPath, filePath, true);
@@ -226,9 +216,7 @@ public sealed class BloodpointSession
     private sealed class SessionData
     {
         public long Total { get; set; }
-        public string[]? RecordedKeys { get; set; }
         public BloodpointMatch[]? History { get; set; }
-        public bool AwaitingResultClear { get; set; }
-        public int? LastRecordedBloodpoints { get; set; }
+        public int? LastConfirmedWalletBalance { get; set; }
     }
 }

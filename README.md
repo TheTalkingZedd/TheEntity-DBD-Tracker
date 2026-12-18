@@ -1,25 +1,23 @@
 # The Entity — DBD Bloodpoints Tracker
 
-A Windows application that reads only the **MATCH** Bloodpoints value on Dead by Daylight's post-match **Bloodpoints Earned** screen.
+A Windows application that reads the Dead by Daylight account Bloodpoints wallet through an OBS screenshot and tracks wallet increases as Bloodpoints earned during the current stream.
 
-## What it tracks
+## Stream tracking behavior
 
-- Finds the lower-left **MATCH** label on the Bloodpoints Earned screen.
-- Reads the number directly beneath that label.
-- Adds that displayed match score to the stream Bloodpoints total.
-- Announces the match score and updated stream total through the existing Streamer.bot action: `The Entity - Match Result`.
-- Saves match history and the running total locally, including the date/time and total after each match.
-- Requires two consecutive captures with the same score before recording.
-- Ignores a repeated score while the same results screen is still active; a changed score can trigger the next match without restarting auto monitoring.
-- Includes a custom Dead by Daylight-inspired tally-mark app icon (not an official game logo).
+- The first confirmed wallet reading establishes the starting balance; it is not counted as earnings.
+- A wallet reading must match across three consecutive OCR captures before it is accepted.
+- Every confirmed increase is added to the live stream total, whether it appears in the lobby, menu, or post-match screen.
+- Spending Bloodpoints never subtracts from the stream total. A lower wallet reading becomes the new baseline, so later increases count from the lower balance.
+- The stream total and last confirmed wallet balance are saved together and restored after the app is restarted.
+- **CLEAR STREAM TOTAL** clears the current stream total and its history. If a wallet balance is already known, that balance becomes the new baseline immediately; otherwise the next confirmed scan establishes it.
+- Manual add/remove adjustments remain available and are saved with the stream total.
+- The latest 100 wallet-gain and manual-adjustment entries are retained locally.
 
-It deliberately ignores player names, escape/death status, category scores, the large **TOTAL** value, and **POST-GAME BONUS**.
+The app does not read player names or escape/death status. It does not subtract wallet spending from the amount earned during the stream.
 
 ## Automated EXE build
 
-GitHub Actions builds a self-contained Windows x64 executable whenever code is pushed to the main branch, or when the workflow is manually started.
-
-Open the repository's Actions tab, select **Build The Entity**, and download the **TheEntity-Windows-x64** artifact from a successful run.
+GitHub Actions builds a self-contained Windows x64 application whenever code is pushed to the `main` branch, or when the workflow is manually started. The workflow updates the `latest` GitHub Release with `TheEntity-Windows-x64.zip`.
 
 ## Connections
 
@@ -33,12 +31,14 @@ Defaults:
 
 Enable OBS WebSocket Server in OBS under **Tools → WebSocket Server Settings**. Enter the configured port and password in the app.
 
-In Streamer.bot, configure the WebSocket server and retain the action named **The Entity - Match Result**. Its Twitch Send Message sub-action should use `%message%`.
+In Streamer.bot, configure its WebSocket server and retain the action named **The Entity - Match Result**. Its Twitch Send Message sub-action should use `%message%`.
 
-## Bloodpoints total
+## Local data and settings
 
-The stream total and the latest 100 matches are saved under the current Windows user's Local Application Data folder at `TheEntity/stream-bloodpoints.json`. Use **RESET STREAM TOTAL** to clear both the total and match history.
+The active stream total, wallet baseline, and latest 100 history entries are stored at `%LOCALAPPDATA%\TheEntity\stream-bloodpoints.json`. OBS, Streamer.bot, message templates, and the Discord webhook setting are saved separately in app settings; passwords and the webhook are protected using Windows DPAPI.
 
-## Important
+When auto monitoring stops, the app sends the final stream total to connected Twitch and configured Discord destinations.
 
-The number added is exactly the value displayed under **MATCH** on the Bloodpoints Earned screen. It does not try to reconstruct category scores, post-game bonuses, multipliers, or the account-wide total.
+## OCR and build notes
+
+The OCR engine uses English Tesseract data bundled into the application by the GitHub Actions workflow. The app icon is a custom DBD-inspired tally-mark design, not an official game logo.

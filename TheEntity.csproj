@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>TheEntity</AssemblyName>
+    <ApplicationIcon>the-entity.ico</ApplicationIcon>
+    <RootNamespace>TheEntity</RootNamespace>
+    <ApplicationManifest></ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+    <EmbeddedResource Include="tessdata\eng.traineddata" LogicalName="TheEntity.tessdata.eng.traineddata" />
+  </ItemGroup>
+</Project>

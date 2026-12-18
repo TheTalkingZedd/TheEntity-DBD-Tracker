@@ -45,7 +45,7 @@ public sealed class MainWindow : Window
     private readonly DispatcherTimer connectionStatusTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Button connectStreamerBotButton = new() { Content = "CONNECT STREAMER.BOT", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 6, 8, 6) };
     private readonly Button testDiscordWebhookButton = new() { Content = "TEST DISCORD WEBHOOK", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 6, 8, 6) };
-    private readonly Button resetSessionButton = new() { Content = "RESET STREAM TOTAL", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 6, 8, 6) };
+    private readonly Button resetSessionButton = new() { Content = "CLEAR STREAM TOTAL", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 6, 8, 6) };
     private readonly TextBlock sessionTotalText = new() { Text = "STREAM BLOODPOINTS: 0", Foreground = Brushes.LightPink, FontSize = 17, FontWeight = FontWeights.Bold };
     private readonly TextBlock baselineText = new() { Text = "WALLET BASELINE: NOT SET", Foreground = Brushes.Gold, FontSize = 14, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 2, 0, 0) };
     private readonly ListBox matchHistoryList = new()
@@ -64,18 +64,15 @@ public sealed class MainWindow : Window
     private bool streamerBotConnected;
     private readonly TextBlock status = new() { Text = "NOT CONNECTED", Foreground = Brushes.Orange, FontSize = 14, FontWeight = FontWeights.Bold };
     private readonly TextBlock detail = new() { Text = "Connect to OBS, then capture a test frame.", Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock resultText = new() { Text = "MATCH BLOODPOINTS: —", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock resultText = new() { Text = "BLOODPOINTS GAINED: —", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap };
     private readonly Image preview = new() { Stretch = Stretch.Uniform, MaxHeight = 340 };
     private readonly Button connectButton = new() { Content = "CONNECT TO OBS", Padding = new Thickness(16, 9, 16, 9), Margin = new Thickness(0, 8, 8, 8) };
     private readonly Button captureButton = new() { Content = "CAPTURE + ANALYZE", Padding = new Thickness(16, 9, 16, 9), Margin = new Thickness(0, 8, 8, 8), IsEnabled = false };
     private readonly Button autoMonitorButton = new() { Content = "START AUTO MONITORING", Padding = new Thickness(16, 9, 16, 9), Margin = new Thickness(0, 8, 8, 8), IsEnabled = false };
     private CancellationTokenSource? monitorCts;
     private Task? monitorTask;
-    private bool recordedCurrentResultsScreen;
-    private bool hasSyncedLobbyBaseline;
-    private int consecutiveNonResultsFrames;
-    private int consecutiveResultFrames;
-    private int? candidateBloodpoints;
+    private int consecutiveWalletFrames;
+    private int? candidateWalletBalance;
     private ObsClient? obs;
     private DbdResultAnalyzer? analyzer;
     private byte[]? lastScreenshotBytes;
@@ -96,6 +93,8 @@ public sealed class MainWindow : Window
         try
         {
             analyzer = new DbdResultAnalyzer();
+            if (bloodpointSession.LastConfirmedWalletBalance is int savedWallet)
+                analyzer.CommitWalletBalance(savedWallet);
         }
         catch (Exception ex)
         {
@@ -146,7 +145,7 @@ public sealed class MainWindow : Window
         root.Children.Add(sbPasswordRow);
         root.Children.Add(new TextBlock { Text = "CHAT MESSAGE SETTINGS", Foreground = Brushes.IndianRed, FontSize = 12, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 6) });
         var matchMessagePanel = new StackPanel { Margin = new Thickness(0, 2, 0, 6) };
-        matchMessagePanel.Children.Add(new TextBlock { Text = "MATCH ANNOUNCEMENT", Foreground = Brushes.Silver, FontSize = 10, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
+        matchMessagePanel.Children.Add(new TextBlock { Text = "BLOODPOINTS GAIN ANNOUNCEMENT", Foreground = Brushes.Silver, FontSize = 10, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
         matchMessagePanel.Children.Add(matchMessageBox);
         root.Children.Add(matchMessagePanel);
         var streamMessagePanel = new StackPanel { Margin = new Thickness(0, 2, 0, 6) };
@@ -161,7 +160,7 @@ public sealed class MainWindow : Window
         discordWebhookPanel.Children.Add(testDiscordWebhookButton);
         root.Children.Add(discordWebhookPanel);
         root.Children.Add(new TextBlock { Text = "Leave the webhook URL blank to disable Discord announcements. The URL is stored encrypted in your local settings.", Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 8) });
-        root.Children.Add(new TextBlock { Text = "Placeholders: {bloodpoints}, {total_bloodpoints}, {player}", Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 8) });
+        root.Children.Add(new TextBlock { Text = "Placeholders: {bloodpoints}, {total_bloodpoints}", Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 8) });
 
         connectStreamerBotButton.Click += async (_, _) => await ConnectStreamerBotAsync();
         resetSessionButton.Click += (_, _) => ResetStreamTotal();
@@ -317,7 +316,7 @@ public sealed class MainWindow : Window
         return template
             .Replace("{bloodpoints}", bloodpoints.ToString("N0"), StringComparison.OrdinalIgnoreCase)
             .Replace("{total_bloodpoints}", total.ToString("N0"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{player}", "DropZeddTTV", StringComparison.OrdinalIgnoreCase);
+            .Replace("{player}", string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task ConnectAsync()
@@ -382,10 +381,15 @@ public sealed class MainWindow : Window
 
     private void ResetStreamTotal()
     {
-        bloodpointSession.Reset();
+        int? currentWallet = analyzer?.ConfirmedWalletBalance;
+        bloodpointSession.Reset(currentWallet);
+        if (currentWallet.HasValue) analyzer?.CommitWalletBalance(currentWallet.Value);
         UpdateSessionTotal();
+        UpdateBaselineText();
         RefreshMatchHistory();
-        detail.Text = "Stream Bloodpoints total and match history reset to zero.";
+        detail.Text = currentWallet.HasValue
+            ? $"Stream total cleared. Current wallet ({currentWallet.Value:N0} BP) is now the new baseline."
+            : "Stream total cleared. The next confirmed wallet scan will establish the new baseline.";
     }
 
     private void UpdateSessionTotal() =>
@@ -464,44 +468,28 @@ public sealed class MainWindow : Window
         if (matchHistoryList.Items.Count == 0)
             matchHistoryList.Items.Add("No matches recorded yet.");
     }
-    private async Task AnnounceResultAsync(DbdAnalysis result)
+    private async Task AnnounceWalletGainAsync(int gained)
     {
-        if (!result.PlayerFound || !result.Bloodpoints.HasValue)
-            return;
-
         await announceGate.WaitAsync();
         try
         {
-            if (!bloodpointSession.TryRecordMatch(result.Bloodpoints.Value, out var total))
-            {
-                detail.Text = $"DUPLICATE RESULT IGNORED. {result.Bloodpoints.Value:N0} Bloodpoints was already recorded for the current results screen.";
-                return;
-            }
-
+            var total = bloodpointSession.Total;
             UpdateSessionTotal();
             RefreshMatchHistory();
-
-            if (!streamerBotConnected || streamerBot is null)
+            if (!streamerBotConnected || streamerBot?.IsConnected != true)
             {
-                detail.Text = $"MATCH RECORDED. Added {result.Bloodpoints.Value:N0} Bloodpoints. Stream total: {total:N0}. Streamer.bot is not connected, so chat was not notified.";
+                detail.Text = $"WALLET GAIN RECORDED. Added {gained:N0} Bloodpoints. Stream total: {total:N0}. Streamer.bot is not connected, so chat was not notified.";
                 return;
             }
-
-            var message = FormatChatMessage(matchMessageBox.Text, result.Bloodpoints.Value, total);
+            var message = FormatChatMessage(matchMessageBox.Text, gained, total);
             try
             {
                 await streamerBot.SendTwitchMessageAsync(message);
-                detail.Text = $"MATCH RECORDED AND ANNOUNCED. Added {result.Bloodpoints.Value:N0} Bloodpoints. Stream total: {total:N0}.";
+                detail.Text = $"WALLET GAIN RECORDED AND ANNOUNCED. Added {gained:N0} Bloodpoints. Stream total: {total:N0}.";
             }
-            catch (Exception ex)
-            {
-                detail.Text = $"MATCH RECORDED, BUT CHAT ANNOUNCEMENT FAILED: {ex.Message}";
-            }
+            catch (Exception ex) { detail.Text = $"WALLET GAIN RECORDED, BUT CHAT ANNOUNCEMENT FAILED: {ex.Message}"; }
         }
-        catch (Exception ex)
-        {
-            detail.Text = "MATCH RECORDING FAILED: " + ex.Message;
-        }
+        catch (Exception ex) { detail.Text = "WALLET GAIN RECORDING FAILED: " + ex.Message; }
         finally { announceGate.Release(); }
     }
 
@@ -660,7 +648,6 @@ public sealed class MainWindow : Window
                 status.Foreground = Brushes.Gold;
             }
             detail.Text = result.Detail;
-            if (announce) _ = AnnounceResultAsync(result);
             return result;
         }
         catch (Exception ex)
@@ -676,79 +663,45 @@ public sealed class MainWindow : Window
     {
         if (result is null || analyzer is null || !result.PlayerFound || !result.Bloodpoints.HasValue)
         {
-            candidateBloodpoints = null;
-            consecutiveResultFrames = 0;
-            consecutiveNonResultsFrames++;
-            if (consecutiveNonResultsFrames >= 5)
-                recordedCurrentResultsScreen = false;
+            candidateWalletBalance = null;
+            consecutiveWalletFrames = 0;
             return;
         }
 
-        consecutiveNonResultsFrames = 0;
         int currentWallet = result.Bloodpoints.Value;
+        if (candidateWalletBalance == currentWallet) consecutiveWalletFrames++;
+        else { candidateWalletBalance = currentWallet; consecutiveWalletFrames = 1; }
 
-        if (candidateBloodpoints == currentWallet)
-            consecutiveResultFrames++;
+        if (consecutiveWalletFrames < 3) return;
+
+        int? previousWallet = bloodpointSession.LastConfirmedWalletBalance;
+        int gained = bloodpointSession.ProcessWalletBalance(currentWallet, out var total);
+        analyzer.CommitWalletBalance(currentWallet);
+        UpdateBaselineText();
+
+        if (gained > 0)
+        {
+            resultText.Text = $"BLOODPOINTS GAINED: +{gained:N0}";
+            status.Text = $"WALLET GAIN CONFIRMED (+{gained:N0} BP)";
+            status.Foreground = Brushes.LightGreen;
+            _ = AnnounceWalletGainAsync(gained);
+        }
+        else if (!previousWallet.HasValue)
+        {
+            status.Text = $"WALLET BASELINE ESTABLISHED ({currentWallet:N0} BP)";
+            status.Foreground = Brushes.LightGreen;
+            detail.Text = $"Starting wallet balance saved at {currentWallet:N0} BP. Future increases count toward this stream.";
+        }
+        else if (currentWallet < previousWallet.Value)
+        {
+            status.Text = $"WALLET SPENDING DETECTED ({currentWallet:N0} BP)";
+            status.Foreground = Brushes.Gold;
+            detail.Text = $"Wallet decreased from {previousWallet.Value:N0} to {currentWallet:N0} BP. Stream earnings remain {total:N0}; spending was not subtracted.";
+        }
         else
         {
-            candidateBloodpoints = currentWallet;
-            consecutiveResultFrames = 1;
-        }
-
-        if (consecutiveResultFrames < 3)
-            return;
-
-        // LOBBY / MENU SCREEN:
-        if (!result.IsResultsScreen)
-        {
-            hasSyncedLobbyBaseline = true;
-            if (analyzer.ConfirmedWalletBalance != currentWallet)
-            {
-                int? prev = analyzer.ConfirmedWalletBalance;
-                analyzer.CommitWalletBalance(currentWallet);
-                UpdateBaselineText();
-                status.Text = $"LOBBY BASELINE SYNCED ({currentWallet:N0} BP)";
-                status.Foreground = Brushes.LightGreen;
-                detail.Text = prev.HasValue
-                    ? $"Lobby wallet synced: {prev.Value:N0} -> {currentWallet:N0} BP. Ready for next match."
-                    : $"Initial lobby wallet baseline locked at {currentWallet:N0} BP. Play a match to track gains.";
-            }
-            return;
-        }
-
-        // BLOODPOINTS EARNED (POST-MATCH) SCREEN:
-        if (!hasSyncedLobbyBaseline)
-        {
-            analyzer.CommitWalletBalance(currentWallet);
-            UpdateBaselineText();
-            recordedCurrentResultsScreen = true;
-            status.Text = $"FINISHED MATCH IGNORED ({currentWallet:N0} BP) — RETURN TO LOBBY";
-            status.Foreground = Brushes.Gold;
-            detail.Text = "Started monitoring on an existing results screen. Baseline set — return to lobby before your next match.";
-            return;
-        }
-
-        if (recordedCurrentResultsScreen || !analyzer.ConfirmedWalletBalance.HasValue)
-            return;
-
-        int previousWallet = analyzer.ConfirmedWalletBalance.Value;
-        int delta = currentWallet - previousWallet;
-
-        if (delta > 0 && delta <= 500_000)
-        {
-            recordedCurrentResultsScreen = true;
-            analyzer.CommitWalletBalance(currentWallet);
-            UpdateBaselineText();
-            bloodpointSession.MarkResultScreenCleared();
-            resultText.Text = $"MATCH BLOODPOINTS: {delta:N0}";
-            status.Text = "MATCH SCOREBOARD CONFIRMED — RECORDING";
+            status.Text = $"WALLET VERIFIED ({currentWallet:N0} BP)";
             status.Foreground = Brushes.LightGreen;
-            var earnedResult = result with
-            {
-                Bloodpoints = delta,
-                Detail = $"Earned +{delta:N0} BP ({previousWallet:N0} -> {currentWallet:N0})."
-            };
-            _ = AnnounceResultAsync(earnedResult);
         }
     }
 
@@ -778,16 +731,13 @@ public sealed class MainWindow : Window
         }
 
         monitorCts = new CancellationTokenSource();
-        recordedCurrentResultsScreen = false;
-        hasSyncedLobbyBaseline = false;
-        consecutiveNonResultsFrames = 0;
-        consecutiveResultFrames = 0;
-        candidateBloodpoints = null;
+        consecutiveWalletFrames = 0;
+        candidateWalletBalance = null;
         autoMonitorButton.Content = "STOP AUTO MONITORING";
         autoMonitorButton.Foreground = Brushes.LightGreen;
         status.Text = "AUTO MONITORING — READING WALLET BASELINE";
         status.Foreground = Brushes.LightGreen;
-        detail.Text = "Syncing wallet baseline in lobby; positive gains are recorded once per BLOODPOINTS EARNED screen.";
+        detail.Text = "Verifying the wallet. Every confirmed increase is added to this stream; spending never reduces earnings.";
         monitorTask = MonitorLoopAsync(monitorCts.Token);
         await monitorTask;
     }

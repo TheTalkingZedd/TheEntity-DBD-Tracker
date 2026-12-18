@@ -748,19 +748,46 @@ public sealed class MainWindow : Window
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await CaptureFrameAsync(announceImmediately: false);
-                await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken);
+                try
+                {
+                    if (obs?.IsConnected != true)
+                    {
+                        status.Text = "RECONNECTING TO OBS...";
+                        status.Foreground = Brushes.Gold;
+                        if (!await TryReconnectObsAsync(cancellationToken))
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                            continue;
+                        }
+                    }
+
+                    await CaptureFrameAsync(announceImmediately: false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // A transient screenshot/WebSocket failure must not kill monitoring.
+                    status.Text = "OBS CAPTURE INTERRUPTED — RETRYING";
+                    status.Foreground = Brushes.Gold;
+                    detail.Text = "A temporary OBS capture error occurred: " + ex.Message +
+                        " Monitoring is still active and will reconnect automatically.";
+
+                    obs?.Dispose();
+                    obs = null;
+
+                    await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                    await TryReconnectObsAsync(cancellationToken);
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Normal stop.
-        }
-        catch (Exception ex)
-        {
-            status.Text = "AUTO MONITORING ERROR";
-            status.Foreground = Brushes.OrangeRed;
-            detail.Text = "Automatic monitoring stopped: " + ex.Message + " Reconnect to OBS and start monitoring again.";
         }
         finally
         {
@@ -771,6 +798,50 @@ public sealed class MainWindow : Window
                 autoMonitorButton.Content = "START AUTO MONITORING";
                 autoMonitorButton.Foreground = Brushes.White;
             }
+        }
+    }
+
+    private async Task<bool> TryReconnectObsAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return false;
+
+        try
+        {
+            if (!int.TryParse(portBox.Text.Trim(), out var port) || port is < 1 or > 65535)
+                throw new InvalidOperationException("The OBS WebSocket port is invalid.");
+
+            obs?.Dispose();
+            obs = new ObsClient();
+            await obs.ConnectAsync(hostBox.Text.Trim(), port, passwordBox.Password);
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                obs.Dispose();
+                obs = null;
+                return false;
+            }
+
+            captureButton.IsEnabled = true;
+            autoMonitorButton.IsEnabled = true;
+            status.Text = "RECONNECTED TO OBS — MONITORING RESUMED";
+            status.Foreground = Brushes.LightGreen;
+            detail.Text = "OBS connection restored. Automatic wallet monitoring has resumed.";
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            obs?.Dispose();
+            obs = null;
+            status.Text = "OBS RECONNECT FAILED — WILL RETRY";
+            status.Foreground = Brushes.Gold;
+            detail.Text = "Could not reconnect to OBS: " + ex.Message +
+                " Automatic monitoring remains active and will try again.";
+            return false;
         }
     }
 

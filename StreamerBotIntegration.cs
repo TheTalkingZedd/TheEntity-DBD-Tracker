@@ -159,6 +159,9 @@ public sealed class BloodpointSession
         }
 
         int previous = LastConfirmedWalletBalance.Value;
+        if (walletBalance == previous)
+            return 0;
+
         LastConfirmedWalletBalance = walletBalance;
         int gained = 0;
         if (walletBalance > previous)

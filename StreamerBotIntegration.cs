@@ -194,6 +194,13 @@ public sealed class BloodpointSession
         return true;
     }
 
+    public void EstablishWalletBaseline(int walletBalance)
+    {
+        if (walletBalance <= 0 || walletBalance > 50_000_000) return;
+        LastConfirmedWalletBalance = walletBalance;
+        Save();
+    }
+
     public void Reset(int? currentWalletBalance)
     {
         Total = 0;

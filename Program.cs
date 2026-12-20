@@ -690,28 +690,28 @@ public sealed class MainWindow : Window
 
         int? previousWallet = bloodpointSession.LastConfirmedWalletBalance;
 
-        // Never establish a missing baseline from the results screen: a damaged
-        // or absent saved baseline plus a post-match wallet could otherwise be
-        // interpreted as the entire wallet being earned in one match. Wait for
-        // a stable, positive lobby/menu reading instead. Zero is held because
-        // OCR commonly returns it when the wallet digits are not actually read.
-        if (!previousWallet.HasValue && (isResultsScreen || currentWallet == 0))
+        var decision = WalletGainPolicy.Evaluate(previousWallet, currentWallet, isResultsScreen);
+        if (decision == WalletReadingDecision.HoldForTrustedLobbyBaseline)
         {
             status.Text = "WALLET BASELINE NOT TRUSTED — WAITING FOR LOBBY";
             status.Foreground = Brushes.Gold;
-            detail.Text = "No saved wallet baseline is available. The current reading has not been accepted as earnings or announced. The tracker will establish a baseline after a stable, positive wallet reading outside the results screen.";
+            detail.Text = "No trusted wallet baseline is available. This reading has not been accepted as earnings or announced. A stable, positive lobby/menu reading is required to establish the baseline.";
             return;
         }
 
-        // A wallet increase is not earnings unless the independent results-header
-        // detector agrees. Keep the old baseline so a transient/menu OCR jump
-        // cannot turn the entire wallet into a stream gain. Decreases still
-        // update the baseline (spending is not counted as negative earnings).
-        if (previousWallet.HasValue && currentWallet > previousWallet.Value && !isResultsScreen)
+        if (decision == WalletReadingDecision.HoldForResultsScreen)
         {
             status.Text = "WALLET INCREASE HELD — WAITING FOR RESULTS SCREEN";
             status.Foreground = Brushes.Gold;
-            detail.Text = $"A stable wallet increase from {previousWallet.Value:N0} to {currentWallet:N0} BP was seen outside the DBD results screen. It has not been added or announced. The previous baseline is being retained until the results screen confirms the increase.";
+            detail.Text = $"A stable wallet increase from {previousWallet!.Value:N0} to {currentWallet:N0} BP was seen outside the DBD results screen. It has not been added or announced. The previous baseline is being retained until the results screen confirms the increase.";
+            return;
+        }
+
+        if (decision == WalletReadingDecision.IgnoreInvalid)
+        {
+            status.Text = "WALLET READING REJECTED";
+            status.Foreground = Brushes.Gold;
+            detail.Text = "The OCR wallet reading was outside the accepted range and was ignored.";
             return;
         }
 

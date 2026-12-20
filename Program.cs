@@ -794,12 +794,18 @@ public sealed class MainWindow : Window
     {
         if (monitorCts is not null)
         {
+            var stoppingCts = monitorCts;
             var stoppingTask = monitorTask;
             autoMonitorButton.IsEnabled = false;
-            monitorCts.Cancel();
+            stoppingCts.Cancel();
             if (stoppingTask is not null)
                 await stoppingTask;
 
+            if (ReferenceEquals(monitorCts, stoppingCts))
+            {
+                monitorCts = null;
+                stoppingCts.Dispose();
+            }
             monitorTask = null;
             autoMonitorButton.Content = "START AUTO MONITORING";
             autoMonitorButton.Foreground = Brushes.White;
@@ -815,7 +821,8 @@ public sealed class MainWindow : Window
             return;
         }
 
-        monitorCts = new CancellationTokenSource();
+        var startingCts = new CancellationTokenSource();
+        monitorCts = startingCts;
         consecutiveWalletFrames = 0;
         candidateWalletBalance = null;
         autoMonitorButton.Content = "STOP AUTO MONITORING";
@@ -823,8 +830,16 @@ public sealed class MainWindow : Window
         status.Text = "AUTO MONITORING — READING WALLET BASELINE";
         status.Foreground = Brushes.LightGreen;
         detail.Text = "Verifying the wallet. Every confirmed increase is added to this stream; spending never reduces earnings.";
-        monitorTask = MonitorLoopAsync(monitorCts.Token);
+        monitorTask = MonitorLoopAsync(startingCts.Token);
         await monitorTask;
+        if (ReferenceEquals(monitorCts, startingCts))
+        {
+            monitorCts = null;
+            startingCts.Dispose();
+            monitorTask = null;
+            autoMonitorButton.Content = "START AUTO MONITORING";
+            autoMonitorButton.Foreground = Brushes.White;
+        }
     }
 
     private async Task MonitorLoopAsync(CancellationToken cancellationToken)
@@ -876,13 +891,9 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            if (monitorCts?.Token == cancellationToken)
-            {
-                monitorCts.Dispose();
-                monitorCts = null;
-                autoMonitorButton.Content = "START AUTO MONITORING";
-                autoMonitorButton.Foreground = Brushes.White;
-            }
+            // The owner of the CancellationTokenSource disposes it only after this
+            // task has completed. Do not access monitorCts.Token here: the window
+            // may already be closing and another lifecycle path may be cleaning up.
         }
     }
 
@@ -934,8 +945,10 @@ public sealed class MainWindow : Window
     {
         SaveSettings();
         connectionStatusTimer.Stop();
+        // Cancel monitoring, but do not dispose its token source while the
+        // background loop may still be observing its token. The process is closing;
+        // the loop will exit through cancellation.
         monitorCts?.Cancel();
-        monitorCts?.Dispose();
         obs?.Dispose();
         streamerBot?.Dispose();
         analyzer?.Dispose();

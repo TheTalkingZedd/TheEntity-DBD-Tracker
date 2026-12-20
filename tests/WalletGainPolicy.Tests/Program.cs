@@ -1,25 +1,24 @@
 using TheEntity;
 
-var cases = new (string Name, int? Previous, int Current, bool Results, WalletReadingDecision Expected)[]
+var cases = new (string Name, int? Previous, int Current, WalletReadingDecision Expected)[]
 {
-    ("first lobby wallet establishes baseline without earnings", null, 627_625, false, WalletReadingDecision.EstablishBaseline),
-    ("missing baseline on results screen is held", null, 627_625, true, WalletReadingDecision.HoldForTrustedLobbyBaseline),
-    ("zero saved baseline on results screen is held", 0, 627_625, true, WalletReadingDecision.HoldForTrustedLobbyBaseline),
-    ("zero saved baseline can only be replaced by lobby reading", 0, 627_625, false, WalletReadingDecision.EstablishBaseline),
-    ("zero cannot establish an untrusted baseline", null, 0, false, WalletReadingDecision.HoldForTrustedLobbyBaseline),
-    ("30k gain on results screen is processed", 627_625, 657_625, true, WalletReadingDecision.ProcessBalance),
-    ("large legitimate gain is not capped", 627_625, 2_627_625, true, WalletReadingDecision.ProcessBalance),
-    ("increase outside results screen is held", 627_625, 657_625, false, WalletReadingDecision.HoldForResultsScreen),
-    ("spending is processed as a baseline decrease", 627_625, 500_000, false, WalletReadingDecision.ProcessBalance),
-    ("unchanged wallet is processed as no-op", 627_625, 627_625, false, WalletReadingDecision.ProcessBalance),
-    ("negative OCR is rejected", 627_625, -1, true, WalletReadingDecision.IgnoreInvalid),
-    ("out-of-range OCR is rejected", 627_625, 50_000_001, true, WalletReadingDecision.IgnoreInvalid)
+    ("first stable wallet reading establishes baseline without earnings", null, 627_625, WalletReadingDecision.EstablishBaseline),
+    ("zero saved baseline is replaced by first positive wallet reading", 0, 627_625, WalletReadingDecision.EstablishBaseline),
+    ("zero cannot establish a baseline", null, 0, WalletReadingDecision.IgnoreInvalid),
+    ("30k gain is processed without results-screen detection", 627_625, 657_625, WalletReadingDecision.ProcessBalance),
+    ("large legitimate gain is not capped", 627_625, 2_627_625, WalletReadingDecision.ProcessBalance),
+    ("gain after missed results screen is processed from wallet delta", 440_460, 534_046, WalletReadingDecision.ProcessBalance),
+    ("next gain after brief lobby is processed from wallet delta", 534_046, 627_632, WalletReadingDecision.ProcessBalance),
+    ("wallet decrease from spending updates baseline", 627_625, 500_000, WalletReadingDecision.ProcessBalance),
+    ("unchanged wallet is a valid no-op", 627_625, 627_625, WalletReadingDecision.ProcessBalance),
+    ("negative OCR is rejected", 627_625, -1, WalletReadingDecision.IgnoreInvalid),
+    ("out-of-range OCR is rejected", 627_625, 50_000_001, WalletReadingDecision.IgnoreInvalid)
 };
 
 var failures = 0;
 foreach (var test in cases)
 {
-    var actual = WalletGainPolicy.Evaluate(test.Previous, test.Current, test.Results);
+    var actual = WalletGainPolicy.Evaluate(test.Previous, test.Current);
     if (actual != test.Expected)
     {
         Console.Error.WriteLine($"FAIL: {test.Name}. Expected {test.Expected}, got {actual}.");

@@ -4,6 +4,8 @@ var cases = new (string Name, int? Previous, int Current, bool Results, WalletRe
 {
     ("first lobby wallet establishes baseline without earnings", null, 627_625, false, WalletReadingDecision.EstablishBaseline),
     ("missing baseline on results screen is held", null, 627_625, true, WalletReadingDecision.HoldForTrustedLobbyBaseline),
+    ("zero saved baseline on results screen is held", 0, 627_625, true, WalletReadingDecision.HoldForTrustedLobbyBaseline),
+    ("zero saved baseline can only be replaced by lobby reading", 0, 627_625, false, WalletReadingDecision.EstablishBaseline),
     ("zero cannot establish an untrusted baseline", null, 0, false, WalletReadingDecision.HoldForTrustedLobbyBaseline),
     ("30k gain on results screen is processed", 627_625, 657_625, true, WalletReadingDecision.ProcessBalance),
     ("large legitimate gain is not capped", 627_625, 2_627_625, true, WalletReadingDecision.ProcessBalance),

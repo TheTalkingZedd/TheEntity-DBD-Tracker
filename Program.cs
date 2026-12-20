@@ -690,6 +690,19 @@ public sealed class MainWindow : Window
 
         int? previousWallet = bloodpointSession.LastConfirmedWalletBalance;
 
+        // Never establish a missing baseline from the results screen: a damaged
+        // or absent saved baseline plus a post-match wallet could otherwise be
+        // interpreted as the entire wallet being earned in one match. Wait for
+        // a stable, positive lobby/menu reading instead. Zero is held because
+        // OCR commonly returns it when the wallet digits are not actually read.
+        if (!previousWallet.HasValue && (isResultsScreen || currentWallet == 0))
+        {
+            status.Text = "WALLET BASELINE NOT TRUSTED — WAITING FOR LOBBY";
+            status.Foreground = Brushes.Gold;
+            detail.Text = "No saved wallet baseline is available. The current reading has not been accepted as earnings or announced. The tracker will establish a baseline after a stable, positive wallet reading outside the results screen.";
+            return;
+        }
+
         // A wallet increase is not earnings unless the independent results-header
         // detector agrees. Keep the old baseline so a transient/menu OCR jump
         // cannot turn the entire wallet into a stream gain. Decreases still

@@ -73,6 +73,7 @@ public sealed class MainWindow : Window
     private Task? monitorTask;
     private int consecutiveWalletFrames;
     private int? candidateWalletBalance;
+    private bool? candidateWalletIsResultsScreen;
     private ObsClient? obs;
     private DbdResultAnalyzer? analyzer;
     private byte[]? lastScreenshotBytes;
@@ -381,6 +382,11 @@ public sealed class MainWindow : Window
 
     private void ResetStreamTotal()
     {
+        // A reset must discard any partially accumulated OCR candidate so frames
+        // observed before the reset cannot be accepted as a post-reset balance.
+        candidateWalletBalance = null;
+        candidateWalletIsResultsScreen = null;
+        consecutiveWalletFrames = 0;
         int? currentWallet = analyzer?.ConfirmedWalletBalance;
         bloodpointSession.Reset(currentWallet);
         if (currentWallet.HasValue) analyzer?.CommitWalletBalance(currentWallet.Value);
@@ -664,17 +670,38 @@ public sealed class MainWindow : Window
         if (result is null || analyzer is null || !result.PlayerFound || !result.Bloodpoints.HasValue)
         {
             candidateWalletBalance = null;
+            candidateWalletIsResultsScreen = null;
             consecutiveWalletFrames = 0;
             return;
         }
 
         int currentWallet = result.Bloodpoints.Value;
-        if (candidateWalletBalance == currentWallet) consecutiveWalletFrames++;
-        else { candidateWalletBalance = currentWallet; consecutiveWalletFrames = 1; }
+        bool isResultsScreen = result.IsResultsScreen;
+        if (candidateWalletBalance == currentWallet && candidateWalletIsResultsScreen == isResultsScreen)
+            consecutiveWalletFrames++;
+        else
+        {
+            candidateWalletBalance = currentWallet;
+            candidateWalletIsResultsScreen = isResultsScreen;
+            consecutiveWalletFrames = 1;
+        }
 
         if (consecutiveWalletFrames < 3) return;
 
         int? previousWallet = bloodpointSession.LastConfirmedWalletBalance;
+
+        // A wallet increase is not earnings unless the independent results-header
+        // detector agrees. Keep the old baseline so a transient/menu OCR jump
+        // cannot turn the entire wallet into a stream gain. Decreases still
+        // update the baseline (spending is not counted as negative earnings).
+        if (previousWallet.HasValue && currentWallet > previousWallet.Value && !isResultsScreen)
+        {
+            status.Text = "WALLET INCREASE HELD — WAITING FOR RESULTS SCREEN";
+            status.Foreground = Brushes.Gold;
+            detail.Text = $"A stable wallet increase from {previousWallet.Value:N0} to {currentWallet:N0} BP was seen outside the DBD results screen. It has not been added or announced. The previous baseline is being retained until the results screen confirms the increase.";
+            return;
+        }
+
         int gained = bloodpointSession.ProcessWalletBalance(currentWallet, out var total);
         analyzer.CommitWalletBalance(currentWallet);
         UpdateBaselineText();
@@ -733,6 +760,7 @@ public sealed class MainWindow : Window
         monitorCts = new CancellationTokenSource();
         consecutiveWalletFrames = 0;
         candidateWalletBalance = null;
+        candidateWalletIsResultsScreen = null;
         autoMonitorButton.Content = "STOP AUTO MONITORING";
         autoMonitorButton.Foreground = Brushes.LightGreen;
         status.Text = "AUTO MONITORING — READING WALLET BASELINE";

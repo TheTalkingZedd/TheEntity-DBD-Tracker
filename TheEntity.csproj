@@ -11,6 +11,9 @@
     <ApplicationManifest></ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Tesseract" Version="5.2.0" />
     <EmbeddedResource Include="tessdata\eng.traineddata" LogicalName="TheEntity.tessdata.eng.traineddata" />
   </ItemGroup>

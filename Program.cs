@@ -691,6 +691,17 @@ public sealed class MainWindow : Window
         int? previousWallet = bloodpointSession.LastConfirmedWalletBalance;
 
         var decision = WalletGainPolicy.Evaluate(previousWallet, currentWallet, isResultsScreen);
+        if (decision == WalletReadingDecision.EstablishBaseline &&
+            (!previousWallet.HasValue || previousWallet.Value <= 0))
+        {
+            bloodpointSession.EstablishWalletBaseline(currentWallet);
+            analyzer?.CommitWalletBalance(currentWallet);
+            status.Text = "WALLET BASELINE ESTABLISHED";
+            status.Foreground = Brushes.LightGreen;
+            detail.Text = $"Wallet baseline set to {currentWallet:N0} BP. No earnings were added or announced.";
+            return;
+        }
+
         if (decision == WalletReadingDecision.HoldForTrustedLobbyBaseline)
         {
             status.Text = "WALLET BASELINE NOT TRUSTED — WAITING FOR LOBBY";

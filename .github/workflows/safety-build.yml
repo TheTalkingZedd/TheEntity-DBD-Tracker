@@ -1,0 +1,75 @@
+name: Safety Branch Build and Tests
+
+on:
+  push:
+    branches:
+      - safety/wallet-gain-validation
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out safety branch
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run wallet policy tests
+        run: dotnet run --project tests/WalletGainPolicy.Tests/WalletGainPolicy.Tests.csproj --configuration Release
+
+      - name: Download English OCR data
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tessdata | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/eng.traineddata" -OutFile "tessdata/eng.traineddata"
+
+      - name: Create The Entity app icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $bitmap = [System.Drawing.Bitmap]::new(256, 256)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+          $graphics.Clear([System.Drawing.Color]::FromArgb(13, 13, 17))
+          $ring = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(115, 35, 45), 10)
+          $graphics.DrawEllipse($ring, 18, 18, 220, 220)
+          $marks = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(220, 220, 215), 15)
+          $marks.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+          $marks.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+          foreach ($x in @(82, 112, 142, 172)) { $graphics.DrawLine($marks, $x, 66, $x, 190) }
+          $cross = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(190, 38, 50), 17)
+          $cross.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+          $cross.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+          $graphics.DrawLine($cross, 60, 185, 198, 70)
+          $pngStream = [System.IO.MemoryStream]::new()
+          $bitmap.Save($pngStream, [System.Drawing.Imaging.ImageFormat]::Png)
+          $pngBytes = $pngStream.ToArray()
+          $iconStream = [System.IO.File]::Create("the-entity.ico")
+          $writer = [System.IO.BinaryWriter]::new($iconStream)
+          $writer.Write([UInt16]0); $writer.Write([UInt16]1); $writer.Write([UInt16]1)
+          $writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0)
+          $writer.Write([UInt16]1); $writer.Write([UInt16]32)
+          $writer.Write([UInt32]$pngBytes.Length); $writer.Write([UInt32]22); $writer.Write($pngBytes)
+          $writer.Dispose(); $iconStream.Dispose(); $pngStream.Dispose()
+          $cross.Dispose(); $marks.Dispose(); $ring.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
+
+      - name: Publish standalone Windows app
+        run: dotnet publish TheEntity.csproj --configuration Release --runtime win-x64 --self-contained true --output publish
+
+      - name: Package Windows app
+        shell: pwsh
+        run: Compress-Archive -Path publish\* -DestinationPath TheEntity-SAFETY-TEST-Windows-x64.zip -Force
+
+      - name: Upload safety build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheEntity-SAFETY-TEST-Windows-x64
+          path: TheEntity-SAFETY-TEST-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

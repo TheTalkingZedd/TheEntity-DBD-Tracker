@@ -21,7 +21,7 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Run wallet policy tests
-        run: dotnet run --project tests/WalletGainPolicy.Tests/WalletGainPolicy.Tests.csproj --configuration Release
+        run: dotnet run --project tests/WalletGainPolicy.Tests/WalletGainPolicy.Tests.csproj --configuration Release -p:BaseIntermediateOutputPath=$env:RUNNER_TEMP\WalletPolicyObj\ -p:BaseOutputPath=$env:RUNNER_TEMP\WalletPolicyBin\
 
       - name: Download English OCR data
         shell: pwsh

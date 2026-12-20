@@ -19,8 +19,61 @@ public sealed class App : Application
     [STAThread]
     public static void Main()
     {
-        var app = new App();
-        app.Run(new MainWindow());
+        try
+        {
+            var app = new App();
+            app.DispatcherUnhandledException += (_, args) =>
+            {
+                WriteStartupError(args.Exception);
+                MessageBox.Show(
+                    "The Entity encountered an unexpected error. A diagnostic log was saved to:\n" +
+                    GetStartupLogPath() + "\n\n" + args.Exception.Message,
+                    "THE ENTITY — ERROR",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                args.Handled = true;
+            };
+            app.Run(new MainWindow());
+        }
+        catch (Exception ex)
+        {
+            WriteStartupError(ex);
+            try
+            {
+                MessageBox.Show(
+                    "The Entity could not start. A diagnostic log was saved to:\n" +
+                    GetStartupLogPath() + "\n\n" + ex,
+                    "THE ENTITY — STARTUP FAILED",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            catch
+            {
+                // If WPF cannot display a dialog, retain the diagnostic log.
+            }
+        }
+    }
+
+    private static string GetStartupLogPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "TheEntity",
+            "startup-error.log");
+
+    private static void WriteStartupError(Exception exception)
+    {
+        try
+        {
+            var path = GetStartupLogPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(
+                path,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] STARTUP/UNHANDLED ERROR{Environment.NewLine}{exception}{Environment.NewLine}{new string('-', 72)}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Never allow diagnostic logging to cause another startup failure.
+        }
     }
 }
 

@@ -16,7 +16,10 @@ public static class WalletGainPolicy
         if (currentWallet < 0 || currentWallet > 50_000_000)
             return WalletReadingDecision.IgnoreInvalid;
 
-        if (!previousWallet.HasValue)
+        // A zero or missing prior balance is not a safe starting point for
+        // delta accounting: the next real wallet value could be the whole
+        // accumulated wallet rather than this match's earnings.
+        if (!previousWallet.HasValue || previousWallet.Value <= 0)
         {
             if (isResultsScreen || currentWallet == 0)
                 return WalletReadingDecision.HoldForTrustedLobbyBaseline;
